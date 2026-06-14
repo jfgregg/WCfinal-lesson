@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>World Cup Penalty Shootout</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0a0a0a; display:flex; flex-direction:column;
+         align-items:center; justify-content:center;
+         min-height:100vh; font-family:'Arial Black', Arial, sans-serif;
+         overflow:hidden; }
+  canvas { display:block; border:2px solid #333; }
+  #startScreen {
+    position:fixed; inset:0; background:rgba(0,0,0,0.92);
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:center; z-index:100; gap:24px;
+  }
+  #startScreen h1 { color:#FFD700; font-size:3em; text-align:center;
+                     text-shadow:0 0 30px rgba(255,215,0,0.5); }
+  #startScreen p  { color:#ccc; font-size:1.3em; text-align:center; }
+  #startBtn {
+    padding:18px 48px; font-size:1.4em; font-weight:bold;
+    background:linear-gradient(135deg,#FFD700,#FFA500);
+    border:none; border-radius:50px; cursor:pointer; color:#000;
+    box-shadow:0 0 30px rgba(255,215,0,0.4);
+    transition: transform 0.1s;
+  }
+  #startBtn:hover { transform:scale(1.05); }
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <h1>🏆 WORLD CUP FINAL 🏆</h1>
+  <p>England vs Brazil — Penalty Shootout</p>
+  <p style="color:#aaa;font-size:1em;">After 3 penalties each — still level!</p>
+  <button id="startBtn" onclick="startShow()">▶  Begin Shootout</button>
+</div>
+
+<canvas id="c"></canvas>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CANVAS SETUP
+// ═══════════════════════════════════════════════════════════════
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const W = 1280, H = 720;
+canvas.width  = W;
+canvas.height = H;
+
+// ═══════════════════════════════════════════════════════════════
+// AUDIO ENGINE
+// ═══════════════════════════════════════════════════════════════
+let audioCtx;
+function initAudio() {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+function playTone(freq, dur, type='sine', vol=0.3, delay=0) {
+  const osc  = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+  gain.gain.setValueAtTime(0, audioCtx.currentTime + delay);
+  gain.gain.linearRampToValueAtTime(vol, audioCtx.currentTime + delay + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + dur);
+  osc.start(audioCtx.currentTime + delay);
+  osc.stop(audioCtx.currentTime + delay + dur + 0.05);
+}
+
+function playWhistle() {
+  playTone(2800, 0.12, 'sine', 0.4);
+  playTone(2600, 0.18, 'sine', 0.3, 0.1);
+  playTone(2900, 0.22, 'sine', 0.4, 0.2);
+}
+
+function playCrowdRoar(dur=1.5) {
+  // Layered noise for crowd
+  for(let i=0;i<6;i++){
+    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*dur, audioCtx.sampleRate);
+    const d   = buf.getChannelData(0);
+    for(let j=0;j<d.length;j++) d[j]=(Math.random()*2-1)*0.15;
+    const src  = audioCtx.createBufferSource();
+    const filt = audioCtx.createBiquadFilter();
+    const gain = audioCtx.createGain();
+    filt.type='bandpass'; filt.frequency.value=300+i*120; filt.Q.value=0.8;
+    src.buffer=buf; src.connect(filt); filt.connect(gain); gain.connect(audioCtx.destination);
+    gain.gain.setValueAtTime(0, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.4, audioCtx.currentTime+0.15);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+dur);
+    src.start(); src.stop(audioCtx.currentTime+dur+0.1);
+  }
+  // Rising cheer tones
+  [220,330,440,550,660].forEach((f,i)=>{
+    playTone(f, dur*0.6, 'sine', 0.06, i*0.04);
+  });
+}
+
+function playGroan() {
+  // Descending groan
+  for(let i=0;i<4;i++){
+    const buf = audioCtx.createBuffer(1, audioCtx.sampleRate*1.2, audioCtx.sampleRate);
+    const d   = buf.getChannelData(0);
+    for(let j=0;j<d.length;j++) d[j]=(Math.random()*2-1)*0.12;
+    const src  = audioCtx.createBufferSource();
+    const filt = audioCtx.createBiquadFilter();
+    const gain = audioCtx.createGain();
+    filt.type='bandpass'; filt.frequency.value=180+i*60; filt.Q.value=1.2;
+    src.buffer=buf; src.connect(filt); filt.connect(gain); gain.connect(audioCtx.destination);
+    gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime+1.2);
+    src.start(); src.stop(audioCtx.currentTime+1.3);
+  }
+  playTone(180,0.8,'sine',0.15);
+  playTone(140,0.9,'sine',0.1,0.1);
+}
+
+function playTension() {
+  // Low heartbeat-like pulse
+  [0,0.5,1.0,1.5,2.0,2.5].forEach(t=>{
+    playTone(60,0.25,'sine',0.25,t);
+    playTone(80,0.2,'sine',0.15,t+0.08);
+  });
+}
+
+function playFanfare() {
+  const notes=[523,659,784,1047,784,1047,1319];
+  const durs =[0.18,0.18,0.18,0.4,0.12,0.12,0.6];
+  let t=0;
+  notes.forEach((f,i)=>{
+    playTone(f,durs[i],'square',0.25,t);
+    playTone(f*1.5,durs[i],'sine',0.1,t);
+    t+=durs[i]*0.85;
+  });
+}
+
+function playDramaticEntry() {
+  // Suspenseful low notes
+  playTone(110,0.5,'sawtooth',0.2);
+  playTone(130,0.5,'sawtooth',0.15,0.5);
+  playTone(100,0.8,'sawtooth',0.2,1.0);
+}
+
+function playComicMiss() {
+  // Descending "wah wah" trombone
+  [400,350,280,220,160].forEach((f,i)=>{
+    playTone(f,0.22,'sawtooth',0.3,i*0.18);
+  });
+  setTimeout(playGroan,1000);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let phase=0, t=0, animId=null;
+let engScore=3, braScore=3;
+let particles=[];
+let overlayAlpha=0;
+let overlayText='';
+let overlayColor='';
+let showOverlay=false;
+
+// ═══════════════════════════════════════════════════════════════
+// DRAWING HELPERS
+// ═══════════════════════════════════════════════════════════════
+
+function drawPitch() {
+  // Sky gradient at top
+  const sky = ctx.createLinearGradient(0,0,0,H*0.15);
+  sky.addColorStop(0,'#0a1628'); sky.addColorStop(1,'#1a3a5c');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,H*0.15);
+
+  // Pitch
+  const pitch = ctx.createLinearGradient(0,H*0.15,0,H);
+  pitch.addColorStop(0,'#1a6b2f'); pitch.addColorStop(0.5,'#1e7a35');
+  pitch.addColorStop(1,'#1a6b2f');
+  ctx.fillStyle=pitch; ctx.fillRect(0,H*0.15,W,H*0.85);
+
+  // Stripes
+  for(let i=0;i<12;i++){
+    ctx.fillStyle = i%2===0?'rgba(0,0,0,0.04)':'rgba(255,255,255,0.03)';
+    ctx.fillRect(i*(W/12),H*0.15,W/12,H*0.85);
+  }
+
+  // Penalty spot
+  ctx.fillStyle='white';
+  ctx.beginPath(); ctx.arc(W*0.5,H*0.72,5,0,Math.PI*2); ctx.fill();
+
+  // Penalty area outline
+  ctx.strokeStyle='rgba(255,255,255,0.6)';
+  ctx.lineWidth=2;
+  ctx.strokeRect(W*0.3,H*0.25,W*0.4,H*0.55);
+
+  // Goal line
+  ctx.beginPath(); ctx.moveTo(W*0.3,H*0.25);
+  ctx.lineTo(W*0.7,H*0.25); ctx.stroke();
+}
+
+function drawGoal() {
+  const gL=W*0.38, gR=W*0.62, gTop=H*0.12, gBot=H*0.28;
+  // Net (grid lines)
+  ctx.strokeStyle='rgba(255,255,255,0.25)'; ctx.lineWidth=1;
+  for(let x=gL;x<=gR;x+=(gR-gL)/8){
+    ctx.beginPath(); ctx.moveTo(x,gTop); ctx.lineTo(x,gBot); ctx.stroke();
+  }
+  for(let y=gTop;y<=gBot;y+=(gBot-gTop)/5){
+    ctx.beginPath(); ctx.moveTo(gL,y); ctx.lineTo(gR,y); ctx.stroke();
+  }
+  // Posts
+  ctx.strokeStyle='white'; ctx.lineWidth=5;
+  ctx.beginPath();
+  ctx.moveTo(gL,gBot); ctx.lineTo(gL,gTop); ctx.lineTo(gR,gTop);
+  ctx.lineTo(gR,gBot); ctx.stroke();
+  // Crossbar highlight
+  ctx.strokeStyle='rgba(255,255,255,0.9)'; ctx.lineWidth=6;
+  ctx.beginPath(); ctx.moveTo(gL,gTop); ctx.lineTo(gR,gTop); ctx.stroke();
+}
+
+// ── Stick figure ────────────────────────────────────────────────
+function drawPlayer(x, y, color, scale=1, running=0, isTeacher=false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  const headR=14, bodyH=34, legH=28, armH=22;
+
+  if(isTeacher) {
+    // White shirt (rectangle torso)
+    ctx.fillStyle='white';
+    ctx.fillRect(-10,-bodyH-2,20,bodyH+2);
+    // Black tie
+    ctx.fillStyle='#111';
+    ctx.beginPath();
+    ctx.moveTo(-3,-bodyH+4); ctx.lineTo(3,-bodyH+4);
+    ctx.lineTo(2,-bodyH+22); ctx.lineTo(0,-bodyH+26);
+    ctx.lineTo(-2,-bodyH+22); ctx.closePath(); ctx.fill();
+    // Dark trousers
+    const legSplay = running*8;
+    ctx.strokeStyle='#222'; ctx.lineWidth=6; ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(0,0); ctx.lineTo(-6+legSplay, legH); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0,0); ctx.lineTo(6-legSplay, legH); ctx.stroke();
+    // Arms
+    ctx.strokeStyle='white'; ctx.lineWidth=5;
+    ctx.beginPath();
+    ctx.moveTo(-10,-bodyH*0.6); ctx.lineTo(-18+running*4,-bodyH*0.6+armH*0.5); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(10,-bodyH*0.6);  ctx.lineTo(18-running*4,-bodyH*0.6+armH*0.5); ctx.stroke();
+    // Head
+    ctx.fillStyle='#FDBCB4';
+    ctx.beginPath(); ctx.arc(0,-bodyH-headR,headR,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#c8906a'; ctx.lineWidth=2;
+    ctx.stroke();
+    // Hair (teacher needs hair!)
+    ctx.fillStyle='#4a3728';
+    ctx.beginPath(); ctx.arc(0,-bodyH-headR,headR,Math.PI,0); ctx.fill();
+    // Glasses
+    ctx.strokeStyle='#333'; ctx.lineWidth=1.5;
+    ctx.strokeRect(-8,-bodyH-headR-3,7,5);
+    ctx.strokeRect(1,-bodyH-headR-3,7,5);
+    ctx.beginPath(); ctx.moveTo(-1,-bodyH-headR-1); ctx.lineTo(1,-bodyH-headR-1); ctx.stroke();
+  } else {
+    // Regular player
+    const legSplay = running*10;
+    ctx.strokeStyle=color; ctx.lineWidth=5; ctx.lineCap='round';
+    // Body
+    ctx.beginPath(); ctx.moveTo(0,-bodyH); ctx.lineTo(0,0); ctx.stroke();
+    // Legs
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-7+legSplay,legH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(7-legSplay,legH); ctx.stroke();
+    // Arms
+    ctx.beginPath();
+    ctx.moveTo(0,-bodyH*0.65); ctx.lineTo(-14+running*5,-bodyH*0.65+armH*0.5); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0,-bodyH*0.65); ctx.lineTo(14-running*5,-bodyH*0.65+armH*0.5); ctx.stroke();
+    // Head
+    ctx.fillStyle=color;
+    ctx.beginPath(); ctx.arc(0,-bodyH-headR,headR,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle=color==='white'?'#bbb':'#cc9900'; ctx.lineWidth=2; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ── Goalkeeper ──────────────────────────────────────────────────
+function drawKeeper(x, y, color, dive=0) {
+  ctx.save();
+  ctx.translate(x,y);
+  if(Math.abs(dive)>0.1){
+    ctx.rotate(dive*0.8);
+  }
+  drawPlayer(0,0,color,0.85,0);
+  ctx.restore();
+}
+
+// ── Ball ────────────────────────────────────────────────────────
+function drawBall(x,y,r=10) {
+  ctx.save();
+  ctx.shadowBlur=12; ctx.shadowColor='rgba(0,0,0,0.5)';
+  ctx.fillStyle='white';
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#333'; ctx.lineWidth=1.5; ctx.stroke();
+  // Pentagon patches
+  ctx.fillStyle='#222';
+  [[0,-r*0.45],[r*0.4,r*0.25],[-r*0.4,r*0.25]].forEach(([dx,dy])=>{
+    ctx.beginPath(); ctx.arc(x+dx,y+dy,r*0.22,0,Math.PI*2); ctx.fill();
+  });
+  ctx.restore();
+}
+
+// ── Scoreboard ──────────────────────────────────────────────────
+function drawScoreboard(eng, bra) {
+  const x=W-210, y=20, sw=190, sh=70;
+  ctx.fillStyle='rgba(0,0,0,0.75)';
+  roundRect(x,y,sw,sh,10); ctx.fill();
+  ctx.strokeStyle='#FFD700'; ctx.lineWidth=2;
+  roundRect(x,y,sw,sh,10); ctx.stroke();
+
+  ctx.fillStyle='white'; ctx.font='bold 13px Arial';
+  ctx.textAlign='center';
+  ctx.fillText('PENALTIES',x+sw/2,y+18);
+
+  ctx.fillStyle='#5599ff'; ctx.font='bold 13px Arial';
+  ctx.fillText('ENG',x+50,y+36);
+  ctx.fillStyle='#FFD700';
+  ctx.fillText('BRA',x+sw-50,y+36);
+
+  ctx.fillStyle='white'; ctx.font='bold 28px Arial Black';
+  ctx.fillText(eng, x+50,   y+62);
+  ctx.fillText(bra, x+sw-50,y+62);
+  ctx.fillStyle='#aaa'; ctx.font='bold 20px Arial';
+  ctx.fillText('—', x+sw/2, y+60);
+}
+
+function roundRect(x,y,w,h,r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y);
+  ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);  ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+// ── Particles ───────────────────────────────────────────────────
+function spawnConfetti(n=80) {
+  const cols=['#FFD700','#009C3B','#FFFFFF','#FF4444','#00AAFF','#FF8800'];
+  for(let i=0;i<n;i++){
+    particles.push({
+      x:W/2+( Math.random()-0.5)*400, y:H*0.3,
+      vx:(Math.random()-0.5)*8, vy:-Math.random()*12-4,
+      col:cols[Math.floor(Math.random()*cols.length)],
+      life:1, w:8+Math.random()*8, h:4+Math.random()*6,
+      rot:Math.random()*Math.PI*2, rv:(Math.random()-0.5)*0.3,
+    });
+  }
+}
+
+function updateParticles() {
+  particles = particles.filter(p=>p.life>0);
+  particles.forEach(p=>{
+    p.x+=p.vx; p.y+=p.vy; p.vy+=0.35; p.rot+=p.rv;
+    p.life-=0.012;
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot);
+    ctx.globalAlpha=p.life;
+    ctx.fillStyle=p.col;
+    ctx.fillRect(-p.w/2,-p.h/2,p.w,p.h);
+    ctx.restore();
+  });
+}
+
+// ── Overlay card ────────────────────────────────────────────────
+function drawOverlay(text, sub, bgColor, textColor='white') {
+  ctx.fillStyle=bgColor;
+  roundRect(W*0.15, H*0.35, W*0.7, H*0.3, 20);
+  ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,0.3)'; ctx.lineWidth=3;
+  roundRect(W*0.15, H*0.35, W*0.7, H*0.3, 20); ctx.stroke();
+  ctx.fillStyle=textColor;
+  ctx.font='bold 52px Arial Black';
+  ctx.textAlign='center';
+  ctx.fillText(text, W/2, H*0.52);
+  if(sub){
+    ctx.font='24px Arial';
+    ctx.fillStyle='rgba(255,255,255,0.85)';
+    ctx.fillText(sub, W/2, H*0.6);
+  }
+}
+
+function drawBigText(text, y, size=60, color='white', shadow=true) {
+  ctx.save();
+  ctx.textAlign='center';
+  if(shadow){ ctx.shadowColor='rgba(0,0,0,0.8)'; ctx.shadowBlur=20; }
+  ctx.fillStyle=color;
+  ctx.font=`bold ${size}px Arial Black`;
+  ctx.fillText(text, W/2, y);
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ANIMATION PHASES
+// each phase is a function(t) -> bool (returns true when done)
+// ═══════════════════════════════════════════════════════════════
+const PHASES = [];
+let phaseStart = 0;
+
+function elapsed() { return t - phaseStart; }
+
+function nextPhase() {
+  phase++;
+  phaseStart = t;
+}
+
+// ── Base scene ──────────────────────────────────────────────────
+function drawBase() {
+  drawPitch();
+  drawGoal();
+  drawScoreboard(engScore, braScore);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// PHASE 0: Title card
+// ─────────────────────────────────────────────────────────────────
+function phase0() {
+  const e = elapsed();
+  drawBase();
+  ctx.fillStyle=`rgba(0,0,0,${Math.min(0.75, e/20)})`;
+  ctx.fillRect(0,0,W,H);
+  const alpha = Math.min(1, e/30);
+  ctx.globalAlpha=alpha;
+  drawBigText('🏆 WORLD CUP FINAL 🏆', H*0.35, 54, '#FFD700');
+  drawBigText('PENALTY SHOOTOUT', H*0.47, 42, 'white');
+  drawBigText('After 3 each — still level!', H*0.57, 26, '#ccc');
+  drawBigText('Kicks 4 and 5 to come...', H*0.67, 24, '#aaa');
+  ctx.globalAlpha=1;
+  if(e>160) nextPhase();
+}
+
+// ─────────────────────────────────────────────────────────────────
+// PENALTY HELPER: animate a kick
+// ─────────────────────────────────────────────────────────────────
+function animatePenalty(opts) {
+  // opts: {team, scorer, isGoal, keeColor, ballTarget:{x,y}, kickerX, missDir}
+  // Returns a phase function
+  const {team, scorer, isGoal, keeColor, ballTargetX, ballTargetY,
+         kickerX, missDir=1} = opts;
+  const playerColor = team==='ENG'?'white':'#FFD700';
+  const keeperColor = keeColor || (team==='ENG'?'#FFD700':'white');
+
+  return function() {
+    const e = elapsed();
+
+    drawBase();
+
+    // ── Keeper ──
+    const keeperDive = isGoal ? 0 :
+      (e>60 ? Math.min(1, (e-60)/30) * (Math.random()<0.5?1:-1)*0.8 : 0);
+    const kx = W*0.5 + (isGoal?0:0);
+    drawKeeper(kx, H*0.23, keeperColor, keeperDive);
+
+    // ── Player walk-up (0-40 frames) ──
+    const walkProgress = Math.min(1, e/40);
+    const startX = kickerX;
+    const spotX  = W*0.5;
+    const px = startX + (spotX - startX) * walkProgress;
+    const py = H*0.72;
+
+    drawPlayer(px, py, playerColor, 1, e<40?0.5:0);
+
+    // ── Ball on spot until kick ──
+    let bx = spotX, by = H*0.72;
+
+    // ── Whistle at frame 45 ──
+    if(e===45) playWhistle();
+
+    // ── Kick animation (55-90) ──
+    if(e>55) {
+      const kp = Math.min(1,(e-55)/35);
+      if(isGoal) {
+        bx = spotX  + (ballTargetX - spotX)  * kp;
+        by = H*0.72 + (ballTargetY - H*0.72) * kp - Math.sin(kp*Math.PI)*80;
+      } else {
+        bx = spotX  + missDir*240 * kp;
+        by = H*0.72 + (H*0.15-H*0.72)*kp*0.3;
+      }
+    }
+
+    drawBall(bx, by, 10);
+
+    // ── Running animation ──
+    if(e>45 && e<58) {
+      drawPlayer(px - (e-45)*3, py, playerColor, 1, 0.8);
+    }
+
+    // ── Name banner ──
+    if(e>10 && e<55) {
+      ctx.fillStyle=team==='ENG'?'rgba(0,36,125,0.85)':'rgba(0,156,59,0.85)';
+      roundRect(W*0.3,H*0.8,W*0.4,50,8); ctx.fill();
+      ctx.fillStyle='white'; ctx.font='bold 22px Arial';
+      ctx.textAlign='center';
+      ctx.fillText(scorer, W/2, H*0.8+32);
+    }
+
+    // ── Goal/Miss result (frame 95+) ──
+    if(e>95) {
+      if(isGoal) {
+        spawnConfetti(3);
+        updateParticles();
+        drawOverlay('⚽  GOAL!', `${scorer} scores!`,
+          team==='ENG'?'rgba(0,36,125,0.9)':'rgba(0,100,30,0.9)');
+        if(e===96) playCrowdRoar(2);
+      } else {
+        drawOverlay('✗  MISSED!', `${scorer}'s shot goes wide`,
+          'rgba(120,20,20,0.88)');
+        if(e===96) playGroan();
+      }
+    } else {
+      updateParticles();
+    }
+
+    if(e>235) {
+      if(isGoal) {
+        if(team==='ENG') engScore++; else braScore++;
+      }
+      nextPhase();
+    }
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────
+// TRANSITION PHASE
+// ─────────────────────────────────────────────────────────────────
+function makeTransition(text, sub, dur=80) {
+  return function() {
+    const e = elapsed();
+    drawBase();
+    const a = Math.min(1,e/15);
+    ctx.globalAlpha=a;
+    drawOverlay(text, sub, 'rgba(10,10,30,0.92)', '#FFD700');
+    ctx.globalAlpha=1;
+    if(e>dur) nextPhase();
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────
+// TEACHER PHASE — walk on nervously
+// ─────────────────────────────────────────────────────────────────
+function phaseTeacherWalkOn() {
+  const e = elapsed();
+  drawBase();
+
+  if(e===5) playDramaticEntry();
+
+  // Crowd hush overlay
+  ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.fillRect(0,0,W,H);
+
+  // Teacher walks from left edge to penalty spot
+  const walkP = Math.min(1, e/80);
+  const tx = W*0.1 + (W*0.5 - W*0.1)*walkP;
+  const ty = H*0.72;
+  // Nervous wobble
+  const wobble = e>40 ? Math.sin(e*0.4)*3 : 0;
+  drawPlayer(tx+wobble, ty, 'white', 1.1, e<80?0.4:0, true);
+  drawBall(W*0.5, H*0.72);
+
+  // Keeper (Brazil) watches
+  drawKeeper(W*0.5, H*0.23, '#FFD700', 0);
+
+  // Text
+  if(e>20) {
+    ctx.fillStyle='rgba(0,0,0,0.7)';
+    roundRect(W*0.2,H*0.78,W*0.6,54,8); ctx.fill();
+    ctx.fillStyle='#FFD700'; ctx.font='bold 20px Arial';
+    ctx.textAlign='center';
+    ctx.fillText('⚡  SUDDEN DEATH  —  Mr Gregg steps up...', W/2, H*0.78+32);
+  }
+
+  if(e>110) {
+    ctx.fillStyle='rgba(0,0,0,0.6)';
+    roundRect(W*0.25,H*0.86,W*0.5,46,8); ctx.fill();
+    ctx.fillStyle='white'; ctx.font='22px Arial';
+    ctx.textAlign='center';
+    ctx.fillText('Can he do it? Anything is possible...', W/2, H*0.86+29);
+  }
+
+  if(e>340) nextPhase();
+}
+
+// ─────────────────────────────────────────────────────────────────
+// TEACHER PENALTY — run up and miss horribly
+// ─────────────────────────────────────────────────────────────────
+function phaseTeacherKick() {
+  const e = elapsed();
+  drawBase();
+
+  if(e===10) playWhistle();
+  if(e===38) playTension();
+
+  ctx.fillStyle='rgba(0,0,0,0.25)'; ctx.fillRect(0,0,W,H);
+
+  const keeperX = W*0.5;
+  drawKeeper(keeperX, H*0.23, '#FFD700', 0);
+
+  // Teacher runs up
+  const runP = Math.min(1,(e-40)/20);
+  let tx = W*0.5, ty = H*0.72;
+  if(e<40) {
+    tx = W*0.5 - (40-e)*2;
+  }
+  drawPlayer(tx, ty, 'white', 1.1, e>40&&e<60?1:0, true);
+
+  // Ball
+  let bx=W*0.5, by=H*0.72;
+
+  if(e===58) { playExplosiveKick(); }
+  if(e===62) { playCrowdRoar(3); }
+
+  // Ball flies INTO goal — fast, straight toward goal bottom-left corner
+  if(e>56) {
+    const kp = Math.min(1,(e-56)/14);
+    // spot = (W*0.5, H*0.72), target = goal bottom-left (W*0.42, H*0.26)
+    bx = W*0.5  + (W*0.42  - W*0.5)  * kp;
+    by = H*0.72 + (H*0.26  - H*0.72) * kp;
+    // motion blur — trail along same straight line
+    for(let mb=1;mb<=4;mb++){
+      const mbp = Math.max(0, kp - mb*0.07);
+      const mbx = W*0.5  + (W*0.42  - W*0.5)  * mbp;
+      const mby = H*0.72 + (H*0.26  - H*0.72) * mbp;
+      ctx.globalAlpha = 0.18/mb;
+      drawBall(mbx, mby, 10-mb);
+    }
+    ctx.globalAlpha=1;
+  }
+  drawBall(bx, by);
+
+  // Net flash on impact
+  if(e>=68 && e<90) {
+    ctx.fillStyle=`rgba(255,255,150,${0.8-((e-68)/22)*0.8})`;
+    ctx.fillRect(W*0.38,H*0.12,W*0.24,H*0.16);
+  }
+
+  // Warning flash just before collapse
+  if(e>72 && e<82) {
+    ctx.fillStyle=`rgba(255,50,0,${0.35+Math.sin(e*0.9)*0.2})`;
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='white'; ctx.font='bold 26px Arial Black';
+    ctx.textAlign='center';
+    ctx.fillText('⚠ UNSTOPPABLE SHOT ⚠', W/2, H*0.5);
+  }
+
+  // Goal collapses from the power of Mr Gregg's shot
+  if(e>=82) {
+    goalCollapse = Math.min(1,(e-82)/38);
+    if(e===83) playGoalCollapse();
+  }
+
+  // Use collapsing goal draw after impact
+  if(e >= 82) {
+    // redraw pitch and collapsing goal over everything
+    drawPitch();
+    drawCollapsingGoal(goalCollapse);
+    drawScoreboard(engScore, braScore);
+  }
+
+  // Screen shake
+  if(e>=82 && e<115) {
+    const shk = Math.sin(e*1.3)*(10-(e-82)*0.28);
+    ctx.save();
+    ctx.translate(shk, Math.cos(e*0.9)*shk*0.5);
+  }
+
+  // GOAL celebration overlay
+  if(e>120) {
+    spawnConfetti(5);
+    updateParticles();
+    ctx.fillStyle='rgba(0,36,125,0.9)';
+    roundRect(W*0.08,H*0.3,W*0.84,H*0.38,18); ctx.fill();
+    ctx.strokeStyle='#FFD700'; ctx.lineWidth=4;
+    roundRect(W*0.08,H*0.3,W*0.84,H*0.38,18); ctx.stroke();
+    const alpha = Math.min(1,(e-120)/20);
+    ctx.globalAlpha=alpha;
+    drawBigText('⚽  MR GREGG SCORES!  ⚽', H*0.44, 50, '#FFD700');
+    drawBigText('ENGLAND WIN THE WORLD CUP!', H*0.55, 34, 'white');
+    ctx.globalAlpha=1;
+  } else {
+    updateParticles();
+  }
+
+  if(e>=82 && e<115) ctx.restore();
+
+  if(e>260) {
+    engScore++;
+    goalCollapse=0;
+    nextPhase();
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// PEL-AI PHASE — robot player, lightning shot, collapsing goal
+// ─────────────────────────────────────────────────────────────────
+let goalCollapse = 0;   // 0=standing, >0 = collapse progress
+let goalShake   = 0;
+
+function drawRobot(x, y, scale=1, walking=0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // legs
+  const ls = walking * 12;
+  ctx.strokeStyle='#FFD700'; ctx.lineWidth=6; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-8+ls,30); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(8-ls,30); ctx.stroke();
+
+  // body — rectangle with circuit markings
+  ctx.fillStyle='#FFD700';
+  ctx.fillRect(-13,-38,26,38);
+  ctx.strokeStyle='#cc9900'; ctx.lineWidth=1.5;
+  ctx.strokeRect(-13,-38,26,38);
+  // circuit lines on body
+  ctx.strokeStyle='#cc7700'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(-8,-30); ctx.lineTo(8,-30); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-8,-22); ctx.lineTo(8,-22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,-30);  ctx.lineTo(0,-22); ctx.stroke();
+  // chest light
+  ctx.fillStyle='#ff2200';
+  ctx.beginPath(); ctx.arc(0,-16,4,0,Math.PI*2); ctx.fill();
+
+  // arms
+  ctx.strokeStyle='#FFD700'; ctx.lineWidth=5;
+  ctx.beginPath(); ctx.moveTo(-13,-28); ctx.lineTo(-22+walking*6,-10); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(13,-28);  ctx.lineTo(22-walking*6,-10); ctx.stroke();
+
+  // head — square robot head
+  ctx.fillStyle='#FFD700';
+  ctx.fillRect(-12,-56,24,18);
+  ctx.strokeStyle='#cc9900'; ctx.lineWidth=2; ctx.strokeRect(-12,-56,24,18);
+  // eyes — LED style
+  ctx.fillStyle='#00ffff';
+  ctx.fillRect(-8,-52,5,6);
+  ctx.fillRect(3,-52,5,6);
+  // antenna
+  ctx.strokeStyle='#FFD700'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.moveTo(0,-56); ctx.lineTo(0,-66); ctx.stroke();
+  ctx.fillStyle='#ff0000';
+  ctx.beginPath(); ctx.arc(0,-68,3,0,Math.PI*2); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawCollapsingGoal(progress) {
+  // progress 0 = standing, 1 = fully collapsed
+  const gL=W*0.38, gR=W*0.62, gTop=H*0.12, gBot=H*0.28;
+  const pivot = gBot; // posts pivot at base
+
+  ctx.save();
+
+  // Left post — falls left
+  const leftAngle = -progress * Math.PI * 0.5;
+  ctx.save();
+  ctx.translate(gL, pivot);
+  ctx.rotate(leftAngle);
+  ctx.strokeStyle='white'; ctx.lineWidth=5;
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-(gBot-gTop)); ctx.stroke();
+  ctx.restore();
+
+  // Right post — falls right
+  const rightAngle = progress * Math.PI * 0.5;
+  ctx.save();
+  ctx.translate(gR, pivot);
+  ctx.rotate(rightAngle);
+  ctx.strokeStyle='white'; ctx.lineWidth=5;
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-(gBot-gTop)); ctx.stroke();
+  ctx.restore();
+
+  // Crossbar — falls and slides down with a wobble
+  const barDrop = progress * (gBot - gTop) * 0.8;
+  const barTilt = Math.sin(progress * Math.PI * 3) * progress * 20;
+  ctx.save();
+  ctx.translate(0, barDrop);
+  ctx.rotate(barTilt * Math.PI/180);
+  ctx.strokeStyle='white'; ctx.lineWidth=6;
+  ctx.beginPath();
+  ctx.moveTo(gL, gTop);
+  ctx.lineTo(gR, gTop);
+  ctx.stroke();
+  ctx.restore();
+
+  // Dust clouds when collapsing starts
+  if(progress > 0.1) {
+    [[gL,gBot],[gR,gBot]].forEach(([cx,cy]) => {
+      const r = progress * 35;
+      const grad = ctx.createRadialGradient(cx,cy,0,cx,cy,r);
+      grad.addColorStop(0,'rgba(180,180,140,0.5)');
+      grad.addColorStop(1,'rgba(180,180,140,0)');
+      ctx.fillStyle=grad;
+      ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fill();
+    });
+  }
+
+  ctx.restore();
+}
+
+function playExplosiveKick() {
+  // Sonic boom style — very short, very loud, descending
+  playTone(800,0.05,'sawtooth',0.6);
+  playTone(400,0.08,'sawtooth',0.5,0.04);
+  playTone(200,0.12,'sawtooth',0.4,0.08);
+  playTone(100,0.2,'sawtooth',0.3,0.14);
+}
+
+function playGoalCollapse() {
+  // Crashing/crunching sound
+  [300,250,200,160,120,80].forEach((f,i) => {
+    playTone(f, 0.3, 'sawtooth', 0.35, i*0.06);
+  });
+  // Deep thud
+  playTone(40,0.8,'sine',0.5,0.2);
+  playTone(60,0.6,'sine',0.4,0.25);
+}
+
+function phasePelAI() {
+  const e = elapsed();
+
+  // Use collapsing goal draw after shot
+  drawBase(); // no collapse needed
+
+  if(e===5) playWhistle();
+
+  // Pel-AI walks up (robotic, stiff gait)
+  const walkP = Math.min(1,e/85);
+  const rx = W*0.82 + (W*0.5-W*0.82)*walkP;
+  drawRobot(rx, H*0.72, 1, e<90?0.7:0);
+
+  // Keeper (England) — dives desperately but too slow
+  const diveAmt = e>128 ? Math.min(1,(e-128)/20)*0.9 : 0;
+  if(e <= 145) drawKeeper(W*0.5, H*0.23, 'white', diveAmt);
+
+  // Name banner
+  if(e>5 && e<95) {
+    ctx.fillStyle='rgba(0,0,0,0.8)';
+    roundRect(W*0.28,H*0.8,W*0.44,54,8); ctx.fill();
+    ctx.fillStyle='#00ffff'; ctx.font='bold 22px Arial';
+    ctx.textAlign='center';
+    ctx.fillText('🤖  PEL-AI  ·  Brazil #99', W/2, H*0.8+22);
+    ctx.fillStyle='#FFD700'; ctx.font='14px Arial';
+    ctx.fillText('AI-Enhanced Robotic Footballer', W/2, H*0.8+42);
+  }
+
+  // Warning flash before shot
+  if(e>95 && e<120) {
+    ctx.fillStyle=`rgba(255,50,0,${0.3+Math.sin(e*0.8)*0.3})`;
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#ff4400'; ctx.font='bold 28px Arial Black';
+    ctx.textAlign='center';
+    ctx.fillText('⚠ MAXIMUM POWER ENGAGED ⚠', W/2, H*0.5);
+  }
+
+  // Ball — ULTRA fast after kick (frame 62)
+  let bx=W*0.5, by=H*0.72;
+  if(e>125) {
+    const kp = Math.min(1,(e-125)/18); // still fast but readable
+    bx = W*0.5 + 320*kp;  // blazes way right
+    by = H*0.72 - 280*kp; // and high over the bar
+    // Motion blur effect
+    for(let mb=1;mb<=4;mb++){
+      const mbp = Math.max(0, kp - mb*0.08);
+      const mbx = W*0.5 + 320*mbp;
+      const mby = H*0.72 - 280*mbp;
+      ctx.globalAlpha = 0.18/mb;
+      drawBall(mbx, mby, 10-mb);
+    }
+    ctx.globalAlpha=1;
+  }
+  drawBall(bx, by);
+
+  if(e===125) { playExplosiveKick(); }
+  if(e===145) { playComicMiss(); }
+
+  // Goal net flash on impact
+  if(e>=143 && e<165) {
+    ctx.fillStyle=`rgba(255,200,0,${0.6-((e-72)/18)*0.6})`;
+    ctx.fillRect(W*0.38,H*0.12,W*0.24,H*0.16);
+  }
+
+  // Goal collapses
+  // No collapse — Pel-AI missed!
+
+  // Screen shake effect
+  // no shake on miss
+
+  // Result overlay
+  if(e>195) {
+    spawnConfetti(5);
+    updateParticles();
+    ctx.fillStyle='rgba(150,10,10,0.88)';
+    roundRect(W*0.1,H*0.33,W*0.8,H*0.28,20); ctx.fill();
+    ctx.strokeStyle='white'; ctx.lineWidth=4;
+    roundRect(W*0.1,H*0.33,W*0.8,H*0.28,20); ctx.stroke();
+    ctx.fillStyle='#FFD700'; ctx.font='bold 54px Arial Black';
+    ctx.textAlign='center';
+    ctx.fillText('🤖  BLAZED OVER!  🤖', W/2, H*0.5);
+    ctx.fillStyle='white'; ctx.font='22px Arial';
+    ctx.fillText('Even AI robots can miss! England survive!', W/2, H*0.58);
+  } else {
+    updateParticles();
+  }
+
+  // no restore needed
+
+  if(e>310) {
+    goalCollapse=0;
+    nextPhase();
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// FINAL SCREEN
+// ─────────────────────────────────────────────────────────────────
+function phaseFinal() {
+  const e = elapsed();
+  drawBase();
+
+  if(e===5) { playFanfare(); spawnConfetti(120); }
+  spawnConfetti(e<80?2:0);
+  updateParticles();
+
+  ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,W,H);
+
+  const a = Math.min(1,e/25);
+  ctx.globalAlpha=a;
+
+  // Big result
+  drawBigText('🏴󠁧󠁢󠁥󠁮󠁧󠁿  ENGLAND WIN!  🏴󠁧󠁢󠁥󠁮󠁧󠁿', H*0.28, 68, '#FFD700');
+  drawBigText('WORLD CUP CHAMPIONS!', H*0.40, 38, 'white');
+
+  // Score box
+  ctx.fillStyle='rgba(0,0,0,0.7)';
+  roundRect(W*0.3,H*0.47,W*0.4,H*0.18,16); ctx.fill();
+  ctx.strokeStyle='#FFD700'; ctx.lineWidth=3;
+  roundRect(W*0.3,H*0.47,W*0.4,H*0.18,16); ctx.stroke();
+  ctx.fillStyle='#88aaff'; ctx.font='bold 20px Arial Black';
+  ctx.textAlign='center';
+  ctx.fillText('ENGLAND',W*0.38,H*0.52);
+  ctx.fillStyle='#FFD700';
+  ctx.fillText('BRAZIL',W*0.62,H*0.52);
+  ctx.fillStyle='white'; ctx.font='bold 52px Arial Black';
+  ctx.fillText(engScore,W*0.38,H*0.61);
+  ctx.fillText(braScore,W*0.62,H*0.61);
+  ctx.fillStyle='#aaa'; ctx.font='bold 36px Arial';
+  ctx.fillText('—',W*0.5,H*0.60);
+
+  // Hero note
+  if(e>50) {
+    ctx.fillStyle='rgba(0,36,125,0.7)';
+    roundRect(W*0.15,H*0.7,W*0.7,60,10); ctx.fill();
+    ctx.strokeStyle='#FFD700'; ctx.lineWidth=2;
+    roundRect(W*0.15,H*0.7,W*0.7,60,10); ctx.stroke();
+    ctx.fillStyle='#FFD700'; ctx.font='bold 22px Arial Black';
+    ctx.textAlign='center';
+    ctx.fillText('⚽  Hero: Mr Gregg  ⚽',W/2,H*0.7+28);
+    ctx.fillStyle='white'; ctx.font='18px Arial';
+    ctx.fillText('Penalty scorer · World Cup winner · Maths teacher',W/2,H*0.7+50);
+  }
+
+  // Big final caption
+  if(e>90) {
+    const pulse = 1 + Math.sin(e*0.08)*0.04;
+    ctx.save(); ctx.translate(W/2, H*0.87); ctx.scale(pulse,pulse);
+    ctx.textAlign='center';
+    ctx.shadowColor='#FFD700'; ctx.shadowBlur=30;
+    ctx.fillStyle='#FFD700'; ctx.font='bold 44px Arial Black';
+    ctx.fillText('🏆  MATHS ALWAYS WINS!  🏆', 0, 0);
+    ctx.restore();
+  }
+
+  ctx.globalAlpha=1;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// REGISTER ALL PHASES
+// ═══════════════════════════════════════════════════════════════
+const phaseFns = [
+  phase0,
+  makeTransition('Kick 4 — Brazil', 'Vinicius Jr steps up...', 130),
+  animatePenalty({team:'BRA', scorer:'Vinicius Jr', isGoal:true,
+    ballTargetX:W*0.57, ballTargetY:H*0.16, kickerX:W*0.8}),
+  makeTransition('Kick 4 — England', 'Toney steps up...', 130),
+  animatePenalty({team:'ENG', scorer:'Toney', isGoal:true,
+    ballTargetX:W*0.43, ballTargetY:H*0.17, kickerX:W*0.2}),
+  makeTransition('Kick 5 — Brazil', 'Gabriel steps up...', 130),
+  animatePenalty({team:'BRA', scorer:'Gabriel', isGoal:true,
+    ballTargetX:W*0.55, ballTargetY:H*0.14, kickerX:W*0.8}),
+  makeTransition('Kick 5 — England', 'Rashford steps up...', 130),
+  animatePenalty({team:'ENG', scorer:'Rashford', isGoal:true,
+    ballTargetX:W*0.45, ballTargetY:H*0.15, kickerX:W*0.2}),
+  makeTransition('⚡ SUDDEN DEATH ⚡', 'After 5 each — still level!', 150),
+  makeTransition('🤖  BRAZIL\'S SECRET WEAPON  🤖','Pel-AI steps up...', 170),
+  phasePelAI,
+  phaseTeacherWalkOn,
+  phaseTeacherKick,
+  phaseFinal,
+];
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN LOOP
+// ═══════════════════════════════════════════════════════════════
+function loop() {
+  if(phase >= phaseFns.length) {
+    // Hold on final screen
+    phaseFinal();
+    t++;
+    animId = requestAnimationFrame(loop);
+    return;
+  }
+  phaseFns[phase]();
+  t++;
+  animId = requestAnimationFrame(loop);
+}
+
+function startShow() {
+  document.getElementById('startScreen').style.display='none';
+  initAudio();
+  loop();
+}
+</script>
+</body>
+</html>

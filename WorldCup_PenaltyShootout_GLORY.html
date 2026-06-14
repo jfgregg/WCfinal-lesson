@@ -673,7 +673,7 @@ function phaseTeacherKick() {
 
   // GOAL celebration overlay
   if(e>120) {
-    spawnConfetti(5);
+    if(e>160) spawnConfetti(5);
     updateParticles();
     ctx.fillStyle='rgba(0,36,125,0.9)';
     roundRect(W*0.08,H*0.3,W*0.84,H*0.38,18); ctx.fill();
@@ -893,7 +893,6 @@ function phasePelAI() {
 
   // Result overlay
   if(e>195) {
-    spawnConfetti(5);
     updateParticles();
     ctx.fillStyle='rgba(150,10,10,0.88)';
     roundRect(W*0.1,H*0.33,W*0.8,H*0.28,20); ctx.fill();
